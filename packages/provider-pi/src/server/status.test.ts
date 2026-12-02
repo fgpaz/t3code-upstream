@@ -3,6 +3,8 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
+import * as Layer from "effect/Layer";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import * as Queue from "effect/Queue";
@@ -13,6 +15,15 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { checkPiProviderStatus } from "./status.ts";
+
+// Status probes stop before usage reads in these tests; a request here is a bug.
+const TestLayer = Layer.merge(
+  NodeServices.layer,
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make(() => Effect.die("unexpected usage request")),
+  ),
+);
 
 const encoder = new TextEncoder();
 const decodeRpcRequest = Schema.decodeSync(
@@ -192,7 +203,7 @@ describe("PiProvider", () => {
       assert.equal(snapshot.status, "error");
       assert.equal(snapshot.version, "0.84.2");
       assert.include(snapshot.message ?? "", "Pi 0.84.2 does not work");
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(TestLayer)),
   );
 
   it.effect("keeps compatible Pi selectable when optional discovery fails", () =>
@@ -207,7 +218,7 @@ describe("PiProvider", () => {
         ["default"],
       );
       assert.include(snapshot.message ?? "", "could not refresh its models and commands");
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(TestLayer)),
   );
 
   it.effect.each([
@@ -249,7 +260,7 @@ describe("PiProvider", () => {
       assert.equal(snapshot.version, row.version);
       assert.include(snapshot.message ?? "", row.message);
       assert.equal(spawned.length > 1, row.probesAfterVersion);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(TestLayer)),
   );
 
   it.effect("reports a known unauthenticated inventory when Pi returns no usable models", () =>
@@ -264,7 +275,7 @@ describe("PiProvider", () => {
         snapshot.models.map((model) => model.slug),
         ["default"],
       );
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(TestLayer)),
   );
 
   it.effect.each([
@@ -325,7 +336,7 @@ describe("PiProvider", () => {
       assert.equal(snapshot.auth.status, "authenticated");
       if (row.message === undefined) assert.isUndefined(snapshot.message);
       else assert.include(snapshot.message ?? "", row.message);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(TestLayer)),
   );
 
   it.effect("marks models that only load with Pi extensions as unusable for text generation", () =>
@@ -351,7 +362,7 @@ describe("PiProvider", () => {
         ],
       );
       assert.equal(snapshot.supportsTextGeneration, undefined);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(TestLayer)),
   );
 
   it.effect.each([
@@ -376,7 +387,7 @@ describe("PiProvider", () => {
         ["default", "demo/extension-model", "local/custom-alias"],
       );
       assert.equal(snapshot.supportsTextGeneration, false);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(TestLayer)),
   );
 
   it.effect("preserves normal discovery when the extension-free model listing times out", () =>
@@ -408,7 +419,7 @@ describe("PiProvider", () => {
         snapshot.slashCommands.map((command) => command.name),
         "compact",
       );
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(TestLayer)),
   );
 
   it.effect("advertises a model's service tiers beside its thinking levels", () =>
@@ -451,7 +462,7 @@ describe("PiProvider", () => {
         descriptors("anthropic/claude-sonnet-4").map((descriptor) => descriptor.id),
         ["thinking"],
       );
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(TestLayer)),
   );
 
   it.effect.each([
@@ -488,7 +499,7 @@ describe("PiProvider", () => {
           snapshot.models.map((model) => model.slug),
           row.models,
         );
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(TestLayer)),
   );
 
   // regression: #18498 a malformed model inventory must not restore stale Pi models
@@ -507,6 +518,6 @@ describe("PiProvider", () => {
       );
       assert.equal(snapshot.status, "ready");
       assert.equal(snapshot.auth.status, "unknown");
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(TestLayer)),
   );
 });

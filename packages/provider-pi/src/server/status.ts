@@ -16,6 +16,8 @@ import {
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -55,6 +57,8 @@ import {
   withPiBuiltinSlashCommands,
   type PiDiscoveredCommands,
 } from "./commands.ts";
+import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
+import { hasPiUsageSources, readPiUsageLimits } from "./usageLimits.ts";
 
 const PI_PRESENTATION = {
   displayName: "Pi",
@@ -437,7 +441,15 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   environment: NodeJS.ProcessEnv = process.env,
   cwd?: string,
   compatibility: ProviderCompatibilityLookup = noCompatibilityPolicy,
-): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
+  usageAccess: Effect.Effect<boolean> = Effect.succeed(false),
+): Effect.fn.Return<
+  ServerProviderDraft,
+  never,
+  | ChildProcessSpawner.ChildProcessSpawner
+  | FileSystem.FileSystem
+  | Path.Path
+  | HttpClient.HttpClient
+> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const fallbackModels = piModelsFromSettings(piSettings.customModels);
 
@@ -628,6 +640,17 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
 
   const discovery = discoveryExit.value.value;
   const models = piModelsFromSettings(piSettings.customModels, discovery.models);
+  // No bridge, Codex, or Go model means nothing to prompt access for.
+  const usageLimits = hasPiUsageSources(discovery.models)
+    ? yield* withUsageAccess(
+        usageAccess,
+        readPiUsageLimits({
+          models: discovery.models,
+          ...(cwd === undefined ? {} : { projectCwd: cwd }),
+          environment: probeEnvironment,
+        }),
+      )
+    : undefined;
   const message = !discovery.authenticated
     ? "Pi has no usable models. Run `pi` in a terminal and use /login, or configure an API key in ~/.pi/agent."
     : discovery.unavailableActiveModel === undefined
@@ -653,6 +676,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         status: discovery.authenticated ? "ready" : "warning",
         auth: { status: discovery.authenticated ? "authenticated" : "unauthenticated", type: "pi" },
         ...(message === undefined ? {} : { message }),
+        ...(usageLimits === undefined ? {} : { usageLimits }),
       },
     }),
     ...(discovery.textGenerationUnavailable ? { supportsTextGeneration: false } : {}),
