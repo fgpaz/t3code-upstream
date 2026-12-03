@@ -2923,7 +2923,8 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.provide(
             Layer.mock(ThreadLaunchService.ThreadLaunchService)({
               isNonGitProject: () => Effect.succeed(true),
-              childWorktreeRepositories: () => Effect.succeed([{ path: `${workspaceRoot}/a` }]),
+              childWorktreeRepositories: (input) =>
+                Effect.succeed(input.repositories ?? [{ path: `${workspaceRoot}/a` }]),
             }),
           ),
           Layer.provide(
@@ -2951,6 +2952,37 @@ describe("OrchestratorMcpService provider resolution", () => {
             baseRef: "feature/parent",
             repositories: [{ path: `${workspaceRoot}/a` }],
           });
+          const chosen = yield* service
+            .delegateTask(scope, {
+              task: "Add a line to b/README.md.",
+              isolation: "worktree",
+              repositories: [{ path: `${workspaceRoot}/b` }],
+              mode: "async",
+              clientRequestId: "worktree-several-repos-chosen",
+            })
+            .pipe(Effect.result);
+          assert.isTrue(
+            Result.isSuccess(chosen),
+            `chosen repositories were refused: ${Result.isFailure(chosen) ? chosen.failure.message : ""}`,
+          );
+          assert.deepInclude(
+            (commands.at(-1) as { workspaceStrategy?: object }).workspaceStrategy,
+            {
+              repositories: [{ path: `${workspaceRoot}/b` }],
+            },
+          );
+          const shared = yield* service
+            .delegateTask(scope, {
+              task: "Read b/README.md.",
+              repositories: [{ path: `${workspaceRoot}/b` }],
+              mode: "async",
+              clientRequestId: "worktree-several-repos-shared",
+            })
+            .pipe(Effect.result);
+          assert.isTrue(
+            Result.isFailure(shared),
+            "repositories without worktree isolation was accepted",
+          );
         }).pipe(Effect.provide(layerService));
       }),
   );

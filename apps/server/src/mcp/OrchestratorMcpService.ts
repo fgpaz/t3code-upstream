@@ -3103,6 +3103,16 @@ const make = Effect.gen(function* () {
       );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
       if (
+        input.repositories !== undefined &&
+        (input.isolation !== "worktree" ||
+          !(yield* threadLaunch.isNonGitProject(parent.thread.projectId)))
+      ) {
+        return yield* failure(
+          "invalid_request",
+          '`repositories` applies only to isolation "worktree" in a project folder that tracks several repositories.',
+        );
+      }
+      if (
         input.isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
@@ -3111,6 +3121,7 @@ const make = Effect.gen(function* () {
           .childWorktreeRepositories({
             projectId: parent.thread.projectId,
             parentWorktreePath: parent.thread.worktreePath,
+            repositories: input.repositories,
           })
           .pipe(
             Effect.mapError((error) =>
